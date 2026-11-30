@@ -91,7 +91,7 @@ export function exportInvoiceToPDF(invoice: {
   // Total
   const finalY = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 20;
   doc.setFontSize(14);
-  doc.setFont(undefined, 'bold');
+  doc.setFont('helvetica', 'bold');
   doc.text(`Total: ${invoice.totalAmount || 0} ${invoice.currency || 'SAR'}`, 14, finalY);
 
   doc.save(`invoice-${invoice.invoiceNumber}.pdf`);
