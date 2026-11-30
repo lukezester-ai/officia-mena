@@ -20,6 +20,15 @@ export default async function InvoiceDetailsPage({ params }: { params: Promise<{
 
   const invoice = res.data;
 
+  const parseItems = (items: string | null) => {
+    if (!items) return [];
+    try {
+      return JSON.parse(items);
+    } catch {
+      return [];
+    }
+  };
+
   const formatMoney = (val: string) => {
     return new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR' }).format(Number(val));
   };
@@ -51,7 +60,7 @@ export default async function InvoiceDetailsPage({ params }: { params: Promise<{
             clientName: invoice.clientName,
             totalAmount: parseFloat(invoice.totalAmount || '0'),
             currency: invoice.currency || 'SAR',
-            items: invoice.items || [],
+            items: parseItems(invoice.items),
           }} />
           {invoice.status !== 'paid' && (
             <button className="bg-[var(--color-gold-500)] hover:bg-[var(--color-gold-600)] text-black font-bold py-2 px-6 rounded-xl transition-colors shadow-sm flex items-center gap-2">
