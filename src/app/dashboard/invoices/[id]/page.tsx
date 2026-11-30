@@ -50,8 +50,8 @@ export default async function InvoiceDetailsPage({ params }: { params: Promise<{
             createdAt: invoice.issueDate,
             clientName: invoice.clientName,
             totalAmount: parseFloat(invoice.totalAmount || '0'),
-            currency: invoice.currency,
-            items: invoice.items,
+            currency: invoice.currency || 'SAR',
+            items: invoice.items || [],
           }} />
           {invoice.status !== 'paid' && (
             <button className="bg-[var(--color-gold-500)] hover:bg-[var(--color-gold-600)] text-black font-bold py-2 px-6 rounded-xl transition-colors shadow-sm flex items-center gap-2">
