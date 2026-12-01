@@ -110,6 +110,7 @@ export async function generateNextInvoice(recurringId: string, tenantId: string)
       clientName: `Client ${recurring.clientId}`, // Would get from clients table
       subtotal: (Number(recurring.invoiceAmount) / (1 + Number(recurring.vatRate) / 100)).toFixed(2),
       vatRate: recurring.vatRate,
+      vatCategory: 'standard', supplyType: 'domestic',
       vatAmount: (Number(recurring.invoiceAmount) - Number(recurring.invoiceAmount) / (1 + Number(recurring.vatRate) / 100)).toFixed(2),
       totalAmount: recurring.invoiceAmount,
       currency: recurring.currency,

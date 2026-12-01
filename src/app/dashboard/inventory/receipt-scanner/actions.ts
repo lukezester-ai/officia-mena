@@ -92,6 +92,7 @@ export async function confirmAndAutomateReceipt(data: {
       tenantId: tenant.id,
       description: `مشتريات بضاعة من ${data.supplierName} (مضافة تلقائياً عبر AI)`,
       amount: data.totalAmount.toString(),
+      vatRate: '0.00', vatCategory: 'unclassified', supplyType: 'domestic', currency: tenant.baseCurrency || 'SAR',
       category: 'inventory_purchase',
       status: 'approved',
       expenseDate: new Date(data.date || new Date())
@@ -102,6 +103,7 @@ export async function confirmAndAutomateReceipt(data: {
       expenseId: expense.id,
       description: expense.description,
       amount: expense.amount,
+      vatRate: expense.vatRate,
       category: expense.category,
       currency: expense.currency,
       entryDate: expense.expenseDate,

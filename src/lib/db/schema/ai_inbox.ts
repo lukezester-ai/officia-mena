@@ -16,6 +16,7 @@ export const aiInboxItems = pgTable('ai_inbox_items', {
   fingerprint: varchar('fingerprint', { length: 255 }),
   detectedAt: timestamp('detected_at').defaultNow(),
   snoozedUntil: timestamp('snoozed_until'),
+  emailNotifiedAt: timestamp('email_notified_at'),
   resolvedAt: timestamp('resolved_at'),
   resolvedByUserId: uuid('resolved_by_user_id'),
   createdAt: timestamp('created_at').defaultNow(),

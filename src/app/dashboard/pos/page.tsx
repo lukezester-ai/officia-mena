@@ -6,6 +6,7 @@ import React, { useState, useEffect } from 'react';
 import { ShoppingCart, Plus, Minus, CreditCard, Banknote, CheckCircle2, QrCode, Search, Printer } from 'lucide-react';
 import { getPosProducts, checkoutPos } from './actions';
 import { QRCodeSVG } from 'qrcode.react';
+import { getVatProfile } from '../taxes/profile-actions';
 
 export default function POSPage() {
   const [products, setProducts] = useState<any[]>([]);
@@ -13,9 +14,17 @@ export default function POSPage() {
   const [loading, setLoading] = useState(true);
   const [checkoutStatus, setCheckoutStatus] = useState<'idle' | 'processing' | 'success'>('idle');
   const [lastInvoice, setLastInvoice] = useState<any>(null);
+  const [vatRate, setVatRate] = useState<number | null>(null);
+  const [baseCurrency, setBaseCurrency] = useState('SAR');
+  const [locale, setLocale] = useState<'ar' | 'en'>('ar');
 
   useEffect(() => {
+    setLocale(document.cookie.split('; ').some((item) => item === 'officia_locale=en') ? 'en' : 'ar');
     fetchProducts();
+    void getVatProfile().then((result) => {
+      if (result.success && result.data?.defaultVatRate !== null && result.data?.defaultVatRate !== undefined) setVatRate(Number(result.data.defaultVatRate));
+      if (result.success && result.data?.baseCurrency) setBaseCurrency(result.data.baseCurrency);
+    });
   }, []);
 
   const fetchProducts = async () => {
@@ -52,25 +61,24 @@ export default function POSPage() {
   };
 
   const subtotal = cart.reduce((sum, item) => sum + (parseFloat(item.unitPrice) * item.qty), 0);
-  const vatRate = 15; // 15% Standard KSA VAT
-  const vatAmount = subtotal * (vatRate / 100);
+  const vatAmount = subtotal * ((vatRate || 0) / 100);
   const total = subtotal + vatAmount;
 
   const handleCheckout = async (method: 'cash' | 'card') => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || vatRate === null) return;
     
     setCheckoutStatus('processing');
     
     const res = await checkoutPos({
       items: cart,
       subtotal: subtotal,
-      vatRate: vatRate,
+      vatRate,
       paymentMethod: method
     });
     
     if (res.success) {
       setCheckoutStatus('success');
-      setLastInvoice({ number: res.invoiceNumber, qr: res.qrCode, total: total.toFixed(2), items: [...cart] });
+      setLastInvoice({ number: res.invoiceNumber, qr: res.qrCode, total: total.toFixed(2), vatAmount: vatAmount.toFixed(2), vatRate, currency: baseCurrency, items: [...cart] });
       setCart([]);
     } else {
       alert('خطأ أثناء الدفع: ' + res.error);
@@ -79,7 +87,7 @@ export default function POSPage() {
   };
 
   const formatMoney = (val: number | string) => {
-    return new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR' }).format(Number(val));
+    return new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'ar-SA', { style: 'currency', currency: baseCurrency }).format(Number(val));
   };
 
   if (checkoutStatus === 'success' && lastInvoice) {
@@ -134,8 +142,8 @@ export default function POSPage() {
           
           <div className="w-full text-sm font-bold text-left mb-6" dir="ltr">
             <div className="flex justify-between mb-1 text-gray-500">
-              <span>VAT 15%:</span>
-              <span className="font-mono">{(lastInvoice.total - (lastInvoice.total / 1.15)).toFixed(2)} SAR</span>
+              <span>VAT {lastInvoice.vatRate}%:</span>
+              <span className="font-mono">{lastInvoice.vatAmount} {lastInvoice.currency}</span>
             </div>
             <div className="flex justify-between text-lg text-black mt-2">
               <span>TOTAL:</span>

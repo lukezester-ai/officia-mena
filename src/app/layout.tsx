@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { cookies } from 'next/headers';
 
 const siteUrl = "https://officia-mena.com";
 
@@ -35,13 +36,14 @@ export const metadata: Metadata = {
 };
 
 // Cache-bust: clean redeploy
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const locale = (await cookies()).get('officia_locale')?.value === 'en' ? 'en' : 'ar';
   return (
-    <html lang="ar" dir="rtl" className="dark">
+    <html lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} className="dark">
       <body className="antialiased bg-background text-foreground">
         {children}
       </body>

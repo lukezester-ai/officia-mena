@@ -14,9 +14,13 @@ type LeaveRequest = {
   status: 'pending' | 'approved' | 'rejected';
   reason?: string;
 };
+type EmployeeOption = { id: string; firstName: string; lastName: string; employeeId: string };
+type LeaveTypeOption = { id: string; name: string };
 
 export default function LeaveManagementPage() {
   const [requests, setRequests] = useState<LeaveRequest[]>([]);
+  const [employees, setEmployees] = useState<EmployeeOption[]>([]);
+  const [leaveTypes, setLeaveTypes] = useState<LeaveTypeOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [formData, setFormData] = useState<{
@@ -34,6 +38,13 @@ export default function LeaveManagementPage() {
   });
 
   useEffect(() => {
+    void Promise.all([
+      fetch('/api/hr/employees', { cache: 'no-store' }).then((response) => response.json()),
+      fetch('/api/hr/leave-management?action=leave-types', { cache: 'no-store' }).then((response) => response.json()),
+    ]).then(([employeeResult, leaveTypeResult]) => {
+      if (Array.isArray(employeeResult.data)) setEmployees(employeeResult.data);
+      if (Array.isArray(leaveTypeResult.data)) setLeaveTypes(leaveTypeResult.data);
+    }).catch((error) => console.error('Failed to load leave form options:', error));
     const fetchRequests = async () => {
       setLoading(true);
       try {
@@ -103,7 +114,6 @@ export default function LeaveManagementPage() {
         body: JSON.stringify({
           action: 'approve-request',
           requestId,
-          approverId: 'current-user', // TODO: Get from auth
         }),
       });
       const res = await response.json();
@@ -131,7 +141,6 @@ export default function LeaveManagementPage() {
         body: JSON.stringify({
           action: 'reject-request',
           requestId,
-          approverId: 'current-user', // TODO: Get from auth
           reason: 'مرفوض',
         }),
       });
@@ -289,8 +298,7 @@ export default function LeaveManagementPage() {
                     required
                   >
                     <option value="">اختر الموظف</option>
-                    <option value="EMP001">أحمد عبدالله</option>
-                    <option value="EMP002">محمد علي</option>
+                    {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.firstName} {employee.lastName} · {employee.employeeId}</option>)}
                   </select>
                 </div>
                 <div>
@@ -301,10 +309,7 @@ export default function LeaveManagementPage() {
                     className="w-full bg-[var(--color-desert-50)] border border-[var(--color-desert-200)] rounded-xl px-4 py-3 focus:outline-none focus:border-[var(--color-gold-500)]"
                   >
                     <option value="">اختر نوع الإجازة</option>
-                    <option value="1">إجازة سنوية</option>
-                    <option value="2">إجازة مرضية</option>
-                    <option value="3">إجازة طارئة</option>
-                    <option value="4">إجازة بدون راتب</option>
+                    {leaveTypes.map((leaveType) => <option key={leaveType.id} value={leaveType.id}>{leaveType.name}</option>)}
                   </select>
                 </div>
                 <div>

@@ -209,6 +209,7 @@ export async function createMultiCurrencyInvoice(
       clientAddress: invoiceData.clientAddress,
       subtotal: invoiceData.subtotal,
       vatRate: invoiceData.vatRate,
+      vatCategory: 'standard', supplyType: 'domestic',
       vatAmount: invoiceData.vatAmount,
       totalAmount: invoiceData.totalAmount,
       currency: baseCurrency,

@@ -11,6 +11,8 @@ interface InvoiceExportButtonsProps {
     clientName?: string;
     totalAmount?: number;
     currency?: string;
+    language?: 'ar' | 'en';
+    printUrl?: string;
     items?: Array<{
       description?: string;
       quantity?: number;
@@ -21,6 +23,10 @@ interface InvoiceExportButtonsProps {
 
 export default function InvoiceExportButtons({ invoice }: InvoiceExportButtonsProps) {
   const handleExportPDF = () => {
+    if (invoice.printUrl) {
+      window.open(invoice.printUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
     exportInvoiceToPDF(invoice);
   };
 
@@ -33,7 +39,7 @@ export default function InvoiceExportButtons({ invoice }: InvoiceExportButtonsPr
       <button
         onClick={handleExportPDF}
         className="bg-white border-2 border-[var(--color-desert-200)] hover:border-[var(--color-desert-300)] text-[var(--color-desert-700)] font-bold py-2 px-4 rounded-xl transition-colors shadow-sm flex items-center gap-2"
-        title="تصدير PDF"
+        title={invoice.language === 'en' ? 'Print or save as PDF' : 'طباعة / حفظ PDF'}
       >
         <Download size={18} />
         PDF
@@ -41,7 +47,7 @@ export default function InvoiceExportButtons({ invoice }: InvoiceExportButtonsPr
       <button
         onClick={handleExportExcel}
         className="bg-white border-2 border-[var(--color-desert-200)] hover:border-[var(--color-desert-300)] text-[var(--color-desert-700)] font-bold py-2 px-4 rounded-xl transition-colors shadow-sm flex items-center gap-2"
-        title="تصدير Excel"
+        title={invoice.language === 'en' ? 'Export Excel' : 'تصدير Excel'}
       >
         <FileSpreadsheet size={18} />
         Excel

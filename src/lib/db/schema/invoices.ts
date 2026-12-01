@@ -17,7 +17,10 @@ export const invoices = pgTable('invoices', {
   
   // Amounts
   subtotal: numeric('subtotal', { precision: 12, scale: 2 }).notNull(),
-  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }).default('5.00'), // Typical VAT in UAE/KSA is 5% or 15%
+  vatRate: numeric('vat_rate', { precision: 5, scale: 2 }),
+  vatCategory: varchar('vat_category', { length: 32 }).notNull().default('unclassified'),
+  supplyType: varchar('supply_type', { length: 32 }).notNull().default('domestic'),
+  documentLanguage: varchar('document_language', { length: 2 }).notNull().default('ar'),
   vatAmount: numeric('vat_amount', { precision: 12, scale: 2 }).notNull(),
   totalAmount: numeric('total_amount', { precision: 12, scale: 2 }).notNull(),
   currency: varchar('currency', { length: 3 }).default('SAR'), // SAR, AED, BHD etc.

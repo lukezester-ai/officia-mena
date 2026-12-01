@@ -1,14 +1,17 @@
-import { and, eq, inArray, like, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, notInArray, sql } from 'drizzle-orm';
 import { db } from '@/lib/db/db';
 import { aiInboxItems } from '@/lib/db/schema/ai_inbox';
 import { auditLogs } from '@/lib/db/schema/audit_logs';
 import { employeeDocuments, employees } from '@/lib/db/schema/hr';
 import { inventoryLevels, products } from '@/lib/db/schema/inventory';
 import { invoices } from '@/lib/db/schema/invoices';
+import { integrationJobs } from '@/lib/db/schema/ai_orchestration';
+import { users } from '@/lib/db/schema/users';
+import { sendIntegrationEmail } from '@/lib/integrations/connectors';
 
 export type OperationalRisk = {
   fingerprint: string;
-  type: 'overdue_receivable' | 'zatca_delay' | 'expiring_document' | 'low_stock' | 'expiring_stock';
+  type: 'overdue_receivable' | 'zatca_delay' | 'expiring_document' | 'low_stock' | 'expiring_stock' | 'integration_failure' | 'leave_approval';
   sourceType: string;
   sourceId: string;
   title: string;
@@ -55,7 +58,7 @@ export function invoiceRisks(rows: Array<{
 }
 
 export async function scanTenantOperationalRisks(tenantId: string, now = new Date()) {
-  const [invoiceRows, documentRows, productRows] = await Promise.all([
+  const [invoiceRows, documentRows, productRows, failedJobs] = await Promise.all([
     db.select().from(invoices).where(eq(invoices.tenantId, tenantId)),
     db.select({ id: employeeDocuments.id, documentType: employeeDocuments.documentType, expiryDate: employeeDocuments.expiryDate,
       employeeId: employees.employeeId, firstName: employees.firstName, lastName: employees.lastName })
@@ -65,9 +68,17 @@ export async function scanTenantOperationalRisks(tenantId: string, now = new Dat
       expiryDate: products.expiryDate, quantity: sql<number>`coalesce(sum(${inventoryLevels.quantity}), 0)` })
       .from(products).leftJoin(inventoryLevels, and(eq(inventoryLevels.productId, products.id), eq(inventoryLevels.tenantId, tenantId)))
       .where(and(eq(products.tenantId, tenantId), eq(products.type, 'product'))).groupBy(products.id),
+    db.select().from(integrationJobs).where(and(eq(integrationJobs.tenantId, tenantId), eq(integrationJobs.status, 'dead_letter'))),
   ]);
 
   const risks = invoiceRisks(invoiceRows, now);
+  for (const job of failedJobs) risks.push({
+    fingerprint: `monitor:integration_failure:${job.id}`, type: 'integration_failure', sourceType: 'integration_job', sourceId: job.id,
+    title: `Интеграцията ${job.jobType} е спряла`,
+    description: job.lastError || `Задачата е изчерпала ${job.attempts} опита и чака ръчна проверка.`,
+    priority: 'critical', confidence: '1.00',
+    meta: { jobType: job.jobType, attempts: job.attempts, href: '/dashboard/ai-maestro/integrations' },
+  });
   for (const doc of documentRows) {
     const days = daysUntil(doc.expiryDate, now);
     if (days <= 30) risks.push({
@@ -98,7 +109,10 @@ export async function scanTenantOperationalRisks(tenantId: string, now = new Dat
     }
   }
 
+  const emailCandidates: OperationalRisk[] = [];
   for (const risk of risks) {
+    const [existing] = await db.select({ emailNotifiedAt: aiInboxItems.emailNotifiedAt })
+      .from(aiInboxItems).where(and(eq(aiInboxItems.tenantId, tenantId), eq(aiInboxItems.fingerprint, risk.fingerprint))).limit(1);
     await db.insert(aiInboxItems).values({ tenantId, type: risk.type, sourceType: risk.sourceType, sourceId: risk.sourceId,
       title: risk.title, description: risk.description, priority: risk.priority, confidence: risk.confidence,
       metaJson: risk.meta, fingerprint: risk.fingerprint, status: 'open', detectedAt: now })
@@ -108,6 +122,38 @@ export async function scanTenantOperationalRisks(tenantId: string, now = new Dat
         status: sql`case when ${aiInboxItems.status} = 'snoozed' and ${aiInboxItems.snoozedUntil} > ${now} then 'snoozed' else 'open' end`,
         resolvedAt: null, resolvedByUserId: null,
       } });
+    if (['high', 'critical'].includes(risk.priority) && !existing?.emailNotifiedAt) emailCandidates.push(risk);
+  }
+
+  const pendingLeaveAlerts = await db.select({ fingerprint: aiInboxItems.fingerprint, title: aiInboxItems.title,
+    description: aiInboxItems.description, priority: aiInboxItems.priority, sourceId: aiInboxItems.sourceId })
+    .from(aiInboxItems).where(and(eq(aiInboxItems.tenantId, tenantId), eq(aiInboxItems.type, 'leave_approval'),
+      eq(aiInboxItems.status, 'open'), isNull(aiInboxItems.emailNotifiedAt)));
+  for (const alert of pendingLeaveAlerts) if (alert.fingerprint && ['high', 'critical'].includes(alert.priority || '')) {
+    emailCandidates.push({ fingerprint: alert.fingerprint, type: 'leave_approval', sourceType: 'leave_request',
+      sourceId: alert.sourceId || alert.fingerprint, title: alert.title, description: alert.description,
+      priority: alert.priority as 'high' | 'critical', confidence: '1.00', meta: {} });
+  }
+
+  if (emailCandidates.length && process.env.RESEND_API_KEY && process.env.REPORT_FROM_EMAIL) {
+    const recipients = await db.select({ email: users.email }).from(users)
+      .where(and(eq(users.tenantId, tenantId), inArray(users.role, ['admin', 'finance'])));
+    const emails = [...new Set(recipients.map((user) => user.email).filter(Boolean))];
+    if (emails.length) for (const risk of emailCandidates) {
+      const [claimed] = await db.update(aiInboxItems).set({ emailNotifiedAt: now, updatedAt: now })
+        .where(and(eq(aiInboxItems.tenantId, tenantId), eq(aiInboxItems.fingerprint, risk.fingerprint), isNull(aiInboxItems.emailNotifiedAt)))
+        .returning({ id: aiInboxItems.id });
+      if (!claimed) continue;
+      try {
+        await sendIntegrationEmail({ to: emails, subject: `[Officia MENA] ${risk.title}`,
+          text: `${risk.title}\n\n${risk.description}\n\nOpen inbox: ${process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'}/dashboard/ai-maestro/inbox`,
+          idempotencyKey: `ops-alert-${risk.fingerprint.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 40)}` });
+      } catch (error) {
+        console.error('Operational alert email delivery failed:', error);
+        await db.update(aiInboxItems).set({ emailNotifiedAt: null, updatedAt: now })
+          .where(and(eq(aiInboxItems.tenantId, tenantId), eq(aiInboxItems.fingerprint, risk.fingerprint)));
+      }
+    }
   }
 
   const active = risks.map((risk) => risk.fingerprint);

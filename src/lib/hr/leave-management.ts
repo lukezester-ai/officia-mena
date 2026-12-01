@@ -1,10 +1,12 @@
-import { db } from '@/lib/db/db';
+import { db, withTenantDb } from '@/lib/db/db';
 import {
   leaveTypes,
   leaveBalances,
   leaveRequests,
 } from '@/lib/db/schema/hr_extensions';
-import { eq, and, desc, gte, lte } from 'drizzle-orm';
+import { eq, and, desc, gte, lte, inArray, sql } from 'drizzle-orm';
+import { employees } from '@/lib/db/schema/hr';
+import { aiInboxItems } from '@/lib/db/schema/ai_inbox';
 
 const toDateString = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -146,8 +148,26 @@ export interface LeaveRequestInput {
 }
 
 export async function createLeaveRequest(input: LeaveRequestInput) {
+  if (!Number.isInteger(input.totalDays) || input.totalDays < 1) throw new Error('Requested days must be a positive whole number.');
+  if (input.endDate < input.startDate) throw new Error('End date must be on or after start date.');
+  const start = toDateString(input.startDate);
+  const end = toDateString(input.endDate);
+  const requestYear = input.startDate.getFullYear();
+  if (input.endDate.getFullYear() !== requestYear) throw new Error('Leave requests cannot cross calendar years. Split the request by year.');
+  return withTenantDb(input.tenantId, async (tx) => {
+  const [employee] = await tx.select({ id: employees.id, employeeId: employees.employeeId, firstName: employees.firstName, lastName: employees.lastName }).from(employees)
+    .where(and(eq(employees.id, input.employeeId), eq(employees.tenantId, input.tenantId))).for('update').limit(1);
+  if (!employee) throw new Error('Employee not found.');
+  const [type] = await tx.select({ id: leaveTypes.id, requiresApproval: leaveTypes.requiresApproval }).from(leaveTypes)
+    .where(and(eq(leaveTypes.id, input.leaveTypeId), eq(leaveTypes.tenantId, input.tenantId), eq(leaveTypes.isActive, true))).limit(1);
+  if (!type) throw new Error('Leave type not found.');
+  const [overlap] = await tx.select({ id: leaveRequests.id }).from(leaveRequests).where(and(
+    eq(leaveRequests.tenantId, input.tenantId), eq(leaveRequests.employeeId, input.employeeId),
+    inArray(leaveRequests.status, ['pending', 'approved']), lte(leaveRequests.startDate, end), gte(leaveRequests.endDate, start),
+  )).limit(1);
+  if (overlap) throw new Error('Leave dates overlap another pending or approved request.');
   // Check if employee has enough leave balance
-  const currentYear = new Date().getFullYear();
+  const currentYear = requestYear;
   const [balance] = await db
     .select()
     .from(leaveBalances)
@@ -157,7 +177,7 @@ export async function createLeaveRequest(input: LeaveRequestInput) {
       eq(leaveBalances.year, currentYear),
       eq(leaveBalances.tenantId, input.tenantId)
     ))
-    .limit(1);
+    .for('update').limit(1);
 
   if (!balance) {
     throw new Error('Leave balance not found for this year');
@@ -168,14 +188,22 @@ export async function createLeaveRequest(input: LeaveRequestInput) {
     throw new Error(`Insufficient leave balance. Available: ${availableDays}, Requested: ${input.totalDays}`);
   }
 
-  const [request] = await db
+  if (type.requiresApproval === false) {
+    const [request] = await tx.insert(leaveRequests).values({ tenantId: input.tenantId, employeeId: input.employeeId,
+      leaveTypeId: input.leaveTypeId, startDate: start, endDate: end, totalDays: input.totalDays,
+      reason: input.reason, attachmentUrl: input.attachmentUrl, status: 'approved', approvedAt: new Date() }).returning();
+    await tx.update(leaveBalances).set({ usedDays: sql`${leaveBalances.usedDays} + ${input.totalDays}`, updatedAt: new Date() })
+      .where(and(eq(leaveBalances.id, balance.id), eq(leaveBalances.tenantId, input.tenantId)));
+    return request;
+  }
+  const [request] = await tx
     .insert(leaveRequests)
     .values({
       tenantId: input.tenantId,
       employeeId: input.employeeId,
       leaveTypeId: input.leaveTypeId,
-      startDate: toDateString(input.startDate),
-      endDate: toDateString(input.endDate),
+      startDate: start,
+      endDate: end,
       totalDays: input.totalDays,
       reason: input.reason,
       attachmentUrl: input.attachmentUrl,
@@ -183,12 +211,19 @@ export async function createLeaveRequest(input: LeaveRequestInput) {
     })
     .returning();
 
+  await tx.insert(aiInboxItems).values({ tenantId: input.tenantId, type: 'leave_approval', sourceType: 'leave_request',
+    sourceId: request.id, title: 'Заявка за отпуск чака одобрение',
+    description: `${employee.firstName} ${employee.lastName} (${employee.employeeId}) заяви ${input.totalDays} дни отпуск.`,
+    priority: 'medium', status: 'open', fingerprint: `hr:leave_request:${request.id}`,
+    metaJson: { href: '/dashboard/hr/leave-management', employeeId: employee.id, leaveTypeId: type.id,
+      startDate: start, endDate: end, totalDays: input.totalDays } });
+
   // Update pending days in balance
-  await updateLeaveBalance(balance.id, input.tenantId, {
-    pendingDays: (balance.pendingDays ?? 0) + input.totalDays,
-  });
+  await tx.update(leaveBalances).set({ pendingDays: sql`${leaveBalances.pendingDays} + ${input.totalDays}`, updatedAt: new Date() })
+    .where(and(eq(leaveBalances.id, balance.id), eq(leaveBalances.tenantId, input.tenantId)));
 
   return request;
+  });
 }
 
 export async function getLeaveRequests(tenantId: string, employeeId?: string, status?: string) {
@@ -203,14 +238,19 @@ export async function getLeaveRequests(tenantId: string, employeeId?: string, st
   }
 
   return db
-    .select()
+    .select({ id: leaveRequests.id, employeeId: leaveRequests.employeeId, employeeName: sql<string>`${employees.firstName} || ' ' || ${employees.lastName}`,
+      type: leaveTypes.name, startDate: leaveRequests.startDate, endDate: leaveRequests.endDate, days: leaveRequests.totalDays,
+      status: leaveRequests.status, reason: leaveRequests.reason, createdAt: leaveRequests.createdAt })
     .from(leaveRequests)
+    .innerJoin(employees, and(eq(employees.id, leaveRequests.employeeId), eq(employees.tenantId, tenantId)))
+    .innerJoin(leaveTypes, and(eq(leaveTypes.id, leaveRequests.leaveTypeId), eq(leaveTypes.tenantId, tenantId)))
     .where(and(...conditions))
     .orderBy(desc(leaveRequests.createdAt));
 }
 
 export async function approveLeaveRequest(requestId: string, tenantId: string, approverId: string) {
-  const [request] = await db
+  return withTenantDb(tenantId, async (tx) => {
+  const [request] = await tx
     .select()
     .from(leaveRequests)
     .where(and(eq(leaveRequests.id, requestId), eq(leaveRequests.tenantId, tenantId)))
@@ -225,7 +265,7 @@ export async function approveLeaveRequest(requestId: string, tenantId: string, a
   }
 
   // Update leave request
-  const [updated] = await db
+  const [updated] = await tx
     .update(leaveRequests)
     .set({
       status: 'approved',
@@ -233,33 +273,40 @@ export async function approveLeaveRequest(requestId: string, tenantId: string, a
       approvedAt: new Date(),
       updatedAt: new Date(),
     })
-    .where(eq(leaveRequests.id, requestId))
+    .where(and(eq(leaveRequests.id, requestId), eq(leaveRequests.tenantId, tenantId), eq(leaveRequests.status, 'pending')))
     .returning();
+  if (!updated) throw new Error('Leave request has already been processed.');
 
   // Update leave balance
-  const currentYear = new Date().getFullYear();
-  const [balance] = await db
+  const requestYear = new Date(`${request.startDate}T00:00:00.000Z`).getUTCFullYear();
+  const [balance] = await tx
     .select()
     .from(leaveBalances)
     .where(and(
       eq(leaveBalances.employeeId, request.employeeId),
       eq(leaveBalances.leaveTypeId, request.leaveTypeId),
-      eq(leaveBalances.year, currentYear)
+      eq(leaveBalances.year, requestYear),
+      eq(leaveBalances.tenantId, tenantId)
     ))
     .limit(1);
 
   if (balance) {
-    await updateLeaveBalance(balance.id, tenantId, {
-      usedDays: (balance.usedDays ?? 0) + request.totalDays,
-      pendingDays: (balance.pendingDays ?? 0) - request.totalDays,
-    });
-  }
+    if ((balance.pendingDays ?? 0) < request.totalDays) throw new Error('Leave balance is inconsistent; reconcile it before approval.');
+    await tx.update(leaveBalances).set({ usedDays: sql`${leaveBalances.usedDays} + ${request.totalDays}`,
+      pendingDays: sql`${leaveBalances.pendingDays} - ${request.totalDays}`, updatedAt: new Date() })
+      .where(and(eq(leaveBalances.id, balance.id), eq(leaveBalances.tenantId, tenantId)));
+  } else throw new Error('Leave balance not found for the request year.');
+
+  await tx.update(aiInboxItems).set({ status: 'resolved', resolvedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(aiInboxItems.tenantId, tenantId), eq(aiInboxItems.fingerprint, `hr:leave_request:${requestId}`)));
 
   return updated;
+  });
 }
 
 export async function rejectLeaveRequest(requestId: string, tenantId: string, approverId: string, reason: string) {
-  const [request] = await db
+  return withTenantDb(tenantId, async (tx) => {
+  const [request] = await tx
     .select()
     .from(leaveRequests)
     .where(and(eq(leaveRequests.id, requestId), eq(leaveRequests.tenantId, tenantId)))
@@ -274,7 +321,7 @@ export async function rejectLeaveRequest(requestId: string, tenantId: string, ap
   }
 
   // Update leave request
-  const [updated] = await db
+  const [updated] = await tx
     .update(leaveRequests)
     .set({
       status: 'rejected',
@@ -283,28 +330,34 @@ export async function rejectLeaveRequest(requestId: string, tenantId: string, ap
       rejectionReason: reason,
       updatedAt: new Date(),
     })
-    .where(eq(leaveRequests.id, requestId))
+    .where(and(eq(leaveRequests.id, requestId), eq(leaveRequests.tenantId, tenantId), eq(leaveRequests.status, 'pending')))
     .returning();
+  if (!updated) throw new Error('Leave request has already been processed.');
 
   // Update leave balance (remove pending days)
-  const currentYear = new Date().getFullYear();
-  const [balance] = await db
+  const requestYear = new Date(`${request.startDate}T00:00:00.000Z`).getUTCFullYear();
+  const [balance] = await tx
     .select()
     .from(leaveBalances)
     .where(and(
       eq(leaveBalances.employeeId, request.employeeId),
       eq(leaveBalances.leaveTypeId, request.leaveTypeId),
-      eq(leaveBalances.year, currentYear)
+      eq(leaveBalances.year, requestYear),
+      eq(leaveBalances.tenantId, tenantId)
     ))
     .limit(1);
 
   if (balance) {
-    await updateLeaveBalance(balance.id, tenantId, {
-      pendingDays: (balance.pendingDays ?? 0) - request.totalDays,
-    });
-  }
+    if ((balance.pendingDays ?? 0) < request.totalDays) throw new Error('Leave balance is inconsistent; reconcile it before rejection.');
+    await tx.update(leaveBalances).set({ pendingDays: sql`${leaveBalances.pendingDays} - ${request.totalDays}`, updatedAt: new Date() })
+      .where(and(eq(leaveBalances.id, balance.id), eq(leaveBalances.tenantId, tenantId)));
+  } else throw new Error('Leave balance not found for the request year.');
+
+  await tx.update(aiInboxItems).set({ status: 'resolved', resolvedAt: new Date(), updatedAt: new Date() })
+    .where(and(eq(aiInboxItems.tenantId, tenantId), eq(aiInboxItems.fingerprint, `hr:leave_request:${requestId}`)));
 
   return updated;
+  });
 }
 
 export async function cancelLeaveRequest(requestId: string, tenantId: string) {

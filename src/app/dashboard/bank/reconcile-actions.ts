@@ -13,11 +13,10 @@ import { google } from '@ai-sdk/google';
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { requireRole } from '@/lib/auth/rbac';
+import { recordInvoicePayment } from '@/app/dashboard/invoices/payment-actions';
 import {
   postApprovedExpense,
   postExpensePayment,
-  postInvoicePayment,
-  postIssuedInvoice,
   postPayrollPayment,
 } from '@/lib/accounting/postings';
 
@@ -62,6 +61,7 @@ export async function runSmartReconciliation() {
         id: expenses.id,
         description: expenses.description,
         amount: expenses.amount,
+        vatRate: expenses.vatRate,
         date: expenses.expenseDate,
         category: expenses.category,
         currency: expenses.currency,
@@ -258,6 +258,7 @@ export async function runSmartReconciliation() {
           expenseId: expense.id,
           description: expense.description,
           amount: expense.amount,
+          vatRate: expense.vatRate,
           category: expense.category,
           currency: expense.currency,
           entryDate: expense.date,
@@ -280,44 +281,12 @@ export async function runSmartReconciliation() {
         const invoice = outstandingInvoices.find((item) => item.id === match.matchId);
         if (!invoice) continue;
 
-        await db
-          .update(bankTransactions)
-          .set({
-            status: 'reconciled',
-            reconciledInvoiceId: invoice.id,
-          })
+        const paymentResult = await recordInvoicePayment({ invoiceId: invoice.id, amount: Number(transaction.amount),
+          method: 'bank_transfer', reference: transaction.description, idempotencyKey: transaction.id });
+        if (!paymentResult.success) throw new Error(paymentResult.error || 'Could not record matched invoice payment.');
+
+        await db.update(bankTransactions).set({ status: 'reconciled', reconciledInvoiceId: invoice.id })
           .where(and(eq(bankTransactions.id, transaction.id), eq(bankTransactions.tenantId, tenant.id)));
-
-        const transactionAmount = Number(transaction.amount);
-        const invoiceStatus = moneyToCents(transactionAmount) >= invoice.remainingCents ? 'paid' : 'issued';
-
-        await db
-          .update(invoices)
-          .set({ status: invoiceStatus, updatedAt: new Date() })
-          .where(and(eq(invoices.id, invoice.id), eq(invoices.tenantId, tenant.id)));
-
-        await postIssuedInvoice({
-          tenantId: tenant.id,
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.invoiceNumber,
-          clientName: invoice.clientName,
-          subtotal: invoice.subtotal,
-          vatAmount: invoice.vatAmount,
-          totalAmount: invoice.totalAmount,
-          currency: invoice.currency,
-          entryDate: invoice.date,
-        });
-
-        await postInvoicePayment({
-          tenantId: tenant.id,
-          invoiceId: invoice.id,
-          invoiceNumber: invoice.invoiceNumber,
-          clientName: invoice.clientName,
-          amount: transaction.amount,
-          currency: invoice.currency,
-          entryDate: transaction.date,
-          sourceId: transaction.id,
-        });
 
         matchedCount++;
       }

@@ -74,8 +74,9 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    await requireRole('admin', 'hr');
+    const actor = await requireRole('admin', 'hr');
     const tenant = await requireTenant();
+    if (actor.tenantId !== tenant.id) return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
     const body = await request.json();
     const { action } = body;
 
@@ -121,16 +122,16 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'approve-request') {
-      const { requestId, approverId } = body;
+      const { requestId } = body;
 
-      const request = await approveLeaveRequest(requestId, tenant.id, approverId);
+      const request = await approveLeaveRequest(requestId, tenant.id, actor.id);
       return NextResponse.json({ success: true, data: request });
     }
 
     if (action === 'reject-request') {
-      const { requestId, approverId, reason } = body;
+      const { requestId, reason } = body;
 
-      const request = await rejectLeaveRequest(requestId, tenant.id, approverId, reason);
+      const request = await rejectLeaveRequest(requestId, tenant.id, actor.id, reason);
       return NextResponse.json({ success: true, data: request });
     }
 

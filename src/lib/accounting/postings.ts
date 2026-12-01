@@ -1,6 +1,9 @@
 import { createJournalEntryOnce } from './journals/create-journal';
 import { ensureDefaultChartOfAccounts, getAccountIdByCode } from './accounts';
 import { type JournalLineInput } from './utils';
+import { tenants } from '@/lib/db/schema/tenants';
+import { db } from '@/lib/db/db';
+import { eq } from 'drizzle-orm';
 
 type MoneyInput = string | number;
 
@@ -32,6 +35,7 @@ type ApprovedExpensePostingInput = {
   expenseId: string;
   description: string;
   amount: MoneyInput;
+  vatRate?: MoneyInput;
   category?: string | null;
   currency?: string | null;
   entryDate?: Date | null;
@@ -113,14 +117,17 @@ function splitVatInclusiveAmount(total: MoneyInput, vatRate = 15) {
 
 async function accountMap(tenantId: string) {
   await ensureDefaultChartOfAccounts(tenantId);
+  const [tenant] = await db.select({ defaultVatRate: tenants.defaultVatRate, inputVatAccountCode: tenants.inputVatAccountCode,
+    outputVatAccountCode: tenants.outputVatAccountCode }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
 
   return {
     cash: await getAccountIdByCode(tenantId, '1000'),
     receivables: await getAccountIdByCode(tenantId, '1100'),
     inventory: await getAccountIdByCode(tenantId, '1200'),
-    inputVatRecoverable: await getAccountIdByCode(tenantId, '1300'),
+    inputVatRecoverable: await getAccountIdByCode(tenantId, tenant?.inputVatAccountCode || '1300'),
     payables: await getAccountIdByCode(tenantId, '2000'),
-    vatPayable: await getAccountIdByCode(tenantId, '2100'),
+    vatPayable: await getAccountIdByCode(tenantId, tenant?.outputVatAccountCode || '2100'),
+    vatRate: Number(tenant?.defaultVatRate || 0),
     salesRevenue: await getAccountIdByCode(tenantId, '4000'),
     cogs: await getAccountIdByCode(tenantId, '5000'),
     operatingExpenses: await getAccountIdByCode(tenantId, '6000'),
@@ -210,7 +217,7 @@ export async function postPosSale(input: PosSalePostingInput) {
 
 export async function postApprovedExpense(input: ApprovedExpensePostingInput) {
   const account = await accountMap(input.tenantId);
-  const vatSplit = splitVatInclusiveAmount(input.amount);
+  const vatSplit = splitVatInclusiveAmount(input.amount, Number(input.vatRate ?? account.vatRate));
   const debitAccountId = input.category === 'inventory_purchase'
     ? account.inventory
     : account.operatingExpenses;

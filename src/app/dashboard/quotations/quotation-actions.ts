@@ -100,6 +100,7 @@ export async function convertToInvoice(quotationId: string) {
       clientTrn: quote.clientTrn,
       subtotal: quote.subtotal,
       vatRate: quote.vatRate,
+      vatCategory: 'standard', supplyType: 'domestic', currency: tenant.baseCurrency || 'SAR',
       vatAmount: quote.vatAmount,
       totalAmount: quote.totalAmount,
       issueDate: new Date(),
