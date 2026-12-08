@@ -6,12 +6,33 @@ import Link from 'next/link';
 import { FileText, Plus, Search, MoreHorizontal } from 'lucide-react';
 
 export default async function InvoicesPage() {
-  const tenant = await requireTenant();
-  
-  const allInvoices = await db.select()
-    .from(invoices)
-    .where(eq(invoices.tenantId, tenant.id))
-    .orderBy(desc(invoices.issueDate));
+  let tenant = null;
+  let allInvoices = [];
+  let error = null;
+
+  try {
+    tenant = await requireTenant();
+    allInvoices = await db.select()
+      .from(invoices)
+      .where(eq(invoices.tenantId, tenant.id))
+      .orderBy(desc(invoices.issueDate));
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Failed to load data';
+  }
+
+  if (error) {
+    return (
+      <div className="p-8 max-w-7xl mx-auto space-y-8" dir="rtl">
+        <div className="bg-red-500/10 border border-red-500/20 rounded-2xl p-6">
+          <h2 className="text-xl font-bold text-red-400 mb-2">حدث خطأ</h2>
+          <p className="text-red-300">{error}</p>
+          <Link href="/dashboard" className="inline-block mt-4 text-red-400 hover:text-red-300">
+            العودة إلى الصفحة الرئيسية
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="p-8 max-w-7xl mx-auto space-y-8" dir="rtl">
