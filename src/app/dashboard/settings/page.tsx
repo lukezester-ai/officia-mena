@@ -228,24 +228,61 @@ export default function SettingsPage() {
           {activeTab === 'subscription' && (
             <div className="space-y-6">
               <h2 className="text-2xl font-bold text-white mb-6">الاشتراك</h2>
-              <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-3">
                 <div className="bg-zinc-950 border border-zinc-800 rounded-xl p-6">
                   <div className="flex items-center justify-between mb-4">
                     <div>
-                      <div className="text-2xl font-bold text-white">Free</div>
-                      <div className="text-sm text-zinc-400">الخطة المجانية</div>
+                      <div className="text-2xl font-bold text-white">Trial</div>
+                      <div className="text-sm text-zinc-400">مجاني لمدة 14 يوم</div>
                     </div>
-                    <span className="bg-zinc-700 text-zinc-300 px-3 py-1 rounded-full text-sm font-bold">الحالي</span>
+                    <span className="bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full text-sm font-bold">تجربة</span>
                   </div>
                   <div className="space-y-2 text-sm text-zinc-400">
                     <div>• 5 مستخدمين</div>
-                    <div>• الفوترة الأساسية</div>
-                    <div>• المخزون الأساسي</div>
+                    <div>• فواتير إلكترونية محدودة</div>
+                    <div>• إدارة المخزون الأساسية</div>
                   </div>
+                  <button className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors mt-4">
+                    ابدأ تجربة 14 يوماً
+                  </button>
                 </div>
-                <button className="w-full py-3 bg-primary hover:bg-amber-300 text-background rounded-xl font-bold transition-colors">
-                  ترقية إلى Pro
-                </button>
+                <div className="bg-zinc-950 border-2 border-primary rounded-xl p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <div className="text-2xl font-bold text-white">Starter</div>
+                      <div className="text-sm text-zinc-400">€49 / شهرياً</div>
+                    </div>
+                    <span className="bg-primary/20 text-primary px-3 py-1 rounded-full text-sm font-bold">الأكثر اختياراً</span>
+                  </div>
+                  <div className="space-y-2 text-sm text-zinc-400">
+                    <div>• حتى 25 مستخدم</div>
+                    <div>• فواتير إلكترونية غير محدودة</div>
+                    <div>• إدارة المخزون المتقدمة</div>
+                    <div>• إدارة الموارد البشرية</div>
+                  </div>
+                  <button className="w-full py-3 bg-primary hover:bg-amber-300 text-background rounded-xl font-bold transition-colors mt-4">
+                    ابدأ الآن
+                  </button>
+                </div>
+                <div className="bg-zinc-950 border-2 border-blue-500 rounded-xl p-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <div className="text-2xl font-bold text-white">Enterprise</div>
+                      <div className="text-sm text-zinc-400">€199 / شهرياً</div>
+                    </div>
+                    <span className="bg-blue-500/20 text-blue-400 px-3 py-1 rounded-full text-sm font-bold">للشركات متعددة الفروع</span>
+                  </div>
+                  <div className="space-y-2 text-sm text-zinc-400">
+                    <div>• مستخدمون غير محدودين</div>
+                    <div>• مساعد AI الذكي (Maestro)</div>
+                    <div>• قراءة الفواتير بالذكاء الاصطناعي</div>
+                    <div>• نظام نقاط البيع (POS)</div>
+                    <div>• دعم فني مخصص</div>
+                  </div>
+                  <button className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-colors mt-4">
+                    تواصل معنا
+                  </button>
+                </div>
               </div>
             </div>
           )}
