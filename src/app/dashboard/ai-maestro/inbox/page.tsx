@@ -14,7 +14,15 @@ export default function MaestroInboxPage() {
   const [message, setMessage] = useState('');
   const [pending, startTransition] = useTransition();
   const [locale, setLocale] = useState<'ar' | 'en'>('ar');
-  const load = async () => { const result = await getMaestroInbox(); if (result.success) setItems((result.data || []) as InboxItem[]); else setError(result.error || 'Load failed.'); };
+  const load = async () => {
+    try {
+      const result = await getMaestroInbox();
+      if (result.success) setItems((result.data || []) as InboxItem[]);
+      else setError(result.error || 'Load failed.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Database connection failed. Please check your environment variables.');
+    }
+  };
   useEffect(() => { setLocale(document.cookie.split('; ').some((item) => item === 'officia_locale=en') ? 'en' : 'ar'); void load(); }, []);
   const en = locale === 'en';
   const perform = (work: () => Promise<{ success: boolean; error?: string; data?: { detected: number; autoResolved: number } }>) => startTransition(async () => {
