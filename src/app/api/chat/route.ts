@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { createMaestroTools } from '@/lib/ai/tools';
 import { requireTenant } from '@/lib/auth/get-tenant';
 import { requireRole } from '@/lib/auth/rbac';
-import { db } from '@/lib/db/db';
+import { db, withTenantDb } from '@/lib/db/db';
 import { maestroAiRuns } from '@/lib/db/schema/ai_orchestration';
 import { eq } from 'drizzle-orm';
 import { filterTools, routeMaestroRequest } from '@/lib/ai/orchestrator';
@@ -33,19 +33,19 @@ export async function POST(req: Request) {
   const route = routeMaestroRequest(lastUserMessage);
   let modelRoute;
   try {
-    const circuit = await getMaestroCircuitDecision(tenant.id);
+    const circuit = await withTenantDb(tenant.id, () => getMaestroCircuitDecision(tenant.id));
     modelRoute = resolveMaestroModel({ preferFallback: circuit.circuitOpen });
   }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'AI provider is not configured.' }, { status: 503 }); }
   const modelName = modelRoute.modelName;
   const startedAt = Date.now();
   const inputHash = createHash('sha256').update(JSON.stringify(parsed.data.messages)).digest('hex');
-  const memories = await loadMaestroMemory(tenant.id, user.id);
-  const [run] = await db.insert(maestroAiRuns).values({
+  const memories = await withTenantDb(tenant.id, () => loadMaestroMemory(tenant.id, user.id));
+  const [run] = await withTenantDb(tenant.id, () => db.insert(maestroAiRuns).values({
     tenantId: tenant.id, userId: user.id, specialist: route.specialist, intent: route.intent, model: modelName,
     inputHash, messageCount: parsed.data.messages.length,
     fallbackUsed: modelRoute.circuitOpen ? modelName : null,
-  }).returning({ id: maestroAiRuns.id });
+  }).returning({ id: maestroAiRuns.id }));
 
   const systemPrompt = `
 You are "المايسترو" (Maestro), the controlled executive business assistant in Officia MENA.
@@ -92,16 +92,17 @@ Respond in the language used by the user. Be concise, concrete and professionall
       const toolCalls = finished.steps?.flatMap((step) => step.toolCalls || []).map((call) => call.toolName).filter(Boolean) || [];
       const evaluation = evaluateMaestroRun({ text: finished.text || '', toolNames: toolCalls as string[], intent: route.intent });
       const actualModel = finished.steps?.at(-1)?.response?.modelId;
-      await db.update(maestroAiRuns).set({
+      await withTenantDb(tenant.id, () => db.update(maestroAiRuns).set({
         status: 'completed', latencyMs: Date.now() - startedAt, promptTokens: finished.totalUsage?.inputTokens,
         completionTokens: finished.totalUsage?.outputTokens, totalTokens: finished.totalUsage?.totalTokens,
         toolCalls, completedAt: new Date(), evaluationScore: evaluation.score, evaluationFlags: evaluation.flags,
         fallbackUsed: actualModel && actualModel !== modelName ? actualModel : (modelRoute.circuitOpen ? modelName : null),
-      }).where(eq(maestroAiRuns.id, run.id)).catch((error) => console.error('Maestro telemetry completion failed:', error));
+      }).where(eq(maestroAiRuns.id, run.id)))
+        .catch((error) => console.error('Maestro telemetry completion failed:', error));
     },
     onError: async (event) => {
-      await db.update(maestroAiRuns).set({ status: 'failed', latencyMs: Date.now() - startedAt,
-        errorCode: classifyAiError(event.error), completedAt: new Date() }).where(eq(maestroAiRuns.id, run.id))
+      await withTenantDb(tenant.id, () => db.update(maestroAiRuns).set({ status: 'failed', latencyMs: Date.now() - startedAt,
+        errorCode: classifyAiError(event.error), completedAt: new Date() }).where(eq(maestroAiRuns.id, run.id)))
         .catch((error) => console.error('Maestro telemetry failure update failed:', error));
     },
   });
