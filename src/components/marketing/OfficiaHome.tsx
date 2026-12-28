@@ -184,7 +184,7 @@ export function OfficiaHome() {
         offers: {
           "@type": "Offer",
           price: "99.00",
-          priceCurrency: "SAR",
+          priceCurrency: "EUR",
         },
         author: {
           "@type": "Organization",
@@ -397,7 +397,7 @@ export function OfficiaHome() {
               <h3>Starter</h3>
               <p>كل الأساسيات لإدارة يومك بثقة.</p>
               <strong>
-                ر.س 99 <em>/ شهرياً</em>
+                €99 <em>/ شهرياً</em>
               </strong>
               <a href="/dashboard" className="button button-outline">
                 ابدأ تجربة 14 يوماً
@@ -420,7 +420,7 @@ export function OfficiaHome() {
               <h3>Pro</h3>
               <p>رؤية أوسع ووقت أقل في المهام المتكررة.</p>
               <strong>
-                ر.س 399 <em>/ شهرياً</em>
+                €399 <em>/ شهرياً</em>
               </strong>
               <a href="/dashboard" className="button button-primary">
                 ابدأ الآن
