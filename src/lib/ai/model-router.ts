@@ -24,9 +24,11 @@ export function resolveMaestroModel(options: { preferFallback?: boolean } = {}):
       providerOptions: fallbacks.length ? { gateway: { models: fallbacks } } : undefined,
       timeoutMs, maxRetries, circuitOpen: Boolean(options.preferFallback) };
   }
-  if (process.env.ANTHROPIC_API_KEY?.startsWith('sk-ant')) {
+  // Tolerate keys pasted with surrounding whitespace or quotes from the dashboard/CLI.
+  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim().replace(/^["']|["']$/g, '');
+  if (anthropicKey?.startsWith('sk-ant')) {
     const name = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6';
-    return { model: createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY })(name), modelName: name,
+    return { model: createAnthropic({ apiKey: anthropicKey })(name), modelName: name,
       fallbackConfigured: false, timeoutMs, maxRetries, circuitOpen: false };
   }
   if (process.env.GOOGLE_GENERATIVE_AI_API_KEY) {
