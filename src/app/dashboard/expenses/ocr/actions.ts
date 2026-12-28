@@ -25,7 +25,7 @@ export async function processReceiptImage(base64Image: string) {
     const mimeType = base64Image.match(/data:(.*?);base64/)?.[1] || 'image/jpeg';
 
     const { object } = await generateObject({
-      model: anthropic('claude-3-5-sonnet-latest'),
+      model: anthropic('claude-sonnet-5-6'),
       schema: z.object({
         merchantName: z.string().describe('The name of the store or merchant (اسم التاجر)'),
         totalAmount: z.number().describe('The final total amount paid including VAT (المبلغ الإجمالي)'),

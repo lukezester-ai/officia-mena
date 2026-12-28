@@ -135,7 +135,7 @@ export async function generateProductWithAi(prompt: string) {
     }
 
     const { text } = await generateText({
-      model: anthropic('claude-3-5-sonnet-20240620'),
+      model: anthropic('claude-sonnet-5-6'),
       prompt: `Analyze the following product description and categorize it. 
       Return ONLY a raw JSON object (no markdown, no backticks).
       Schema:

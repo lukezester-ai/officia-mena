@@ -32,7 +32,7 @@ export async function analyzeReceiptImage(base64Image: string) {
     const base64Data = base64Image.split(',')[1] || base64Image;
 
     const { object } = await generateObject({
-      model: anthropic('claude-3-5-sonnet-20240620'),
+      model: anthropic('claude-sonnet-5-6'),
       schema: z.object({
         supplierName: z.string().describe("The name of the store or supplier on the receipt (in Arabic if possible)"),
         totalAmount: z.number().describe("The total amount of the receipt"),

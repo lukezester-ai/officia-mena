@@ -42,7 +42,7 @@ export async function GET(request: Request) {
       let analysisText = prompt;
       if (process.env.ANTHROPIC_API_KEY?.startsWith('sk-ant')) {
         const generated = await generateText({
-          model: anthropic('claude-3-5-sonnet-latest'),
+          model: anthropic('claude-sonnet-5-6'),
           system: 'Write a concise Arabic weekly financial report with risks and actions. Never mix data between companies.',
           prompt,
         });

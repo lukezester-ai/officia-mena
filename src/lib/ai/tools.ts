@@ -2,7 +2,7 @@ import type { ToolSet } from 'ai';
 import { and, desc, eq, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getAccountingOverview } from '@/lib/accounting';
-import { db } from '@/lib/db/db';
+import { db, withTenantDb } from '@/lib/db/db';
 import { aiInboxItems } from '@/lib/db/schema/ai_inbox';
 import { expenses } from '@/lib/db/schema/expenses';
 import { employeeDocuments, employees, payrollRuns } from '@/lib/db/schema/hr';
@@ -31,7 +31,7 @@ type Source = {
 
 const makeTool = <T extends z.ZodTypeAny>(config: {
   description: string;
-  parameters: T;
+  inputSchema: T;
   execute: (args: z.infer<T>) => Promise<Record<string, unknown>>;
 }) => config as unknown as ToolSet[string];
 
@@ -54,7 +54,7 @@ function createFinancialTools(tenant: MaestroTenant) {
   return {
     getFinancialOverview: makeTool({
       description: 'Get the current deterministic financial overview: P&L, balance sheet, cash flow, VAT, receivables, payables and accounting control checks.',
-      parameters: z.object({}),
+      inputSchema: z.object({}),
       execute: async () => {
         try {
           const overview = await getAccountingOverview(tenant.id);
@@ -85,7 +85,7 @@ function createFinancialTools(tenant: MaestroTenant) {
     }),
     getReceivablesAging: makeTool({
       description: 'Get outstanding customer receivables grouped by current, 31-60, 61-90 and over 90 days.',
-      parameters: z.object({ limit: z.number().int().min(1).max(50).default(10) }),
+      inputSchema: z.object({ limit: z.number().int().min(1).max(50).default(10) }),
       execute: async ({ limit }: { limit: number }) => {
         try {
           const overview = await getAccountingOverview(tenant.id);
@@ -102,7 +102,7 @@ function createFinancialTools(tenant: MaestroTenant) {
     }),
     getRecentTransactions: makeTool({
       description: 'Get recent invoices and expenses from the company database. Use this for questions about latest activity.',
-      parameters: z.object({ limit: z.number().int().min(1).max(20).default(8) }),
+      inputSchema: z.object({ limit: z.number().int().min(1).max(20).default(8) }),
       execute: async ({ limit }: { limit: number }) => {
         try {
           const [recentInvoices, recentExpenses] = await Promise.all([
@@ -132,7 +132,7 @@ function createHrTools(tenant: MaestroTenant) {
   return {
     getExpiringEmployeeDocuments: makeTool({
       description: 'Get real employee documents that are expired or expire within a requested number of days.',
-      parameters: z.object({ days: z.number().int().min(1).max(365).default(60) }),
+      inputSchema: z.object({ days: z.number().int().min(1).max(365).default(60) }),
       execute: async ({ days }: { days: number }) => {
         try {
           const deadline = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
@@ -162,7 +162,7 @@ function createHrTools(tenant: MaestroTenant) {
     }),
     getPayrollSummary: makeTool({
       description: 'Get the latest real payroll runs and WPS submission status.',
-      parameters: z.object({ limit: z.number().int().min(1).max(12).default(3) }),
+      inputSchema: z.object({ limit: z.number().int().min(1).max(12).default(3) }),
       execute: async ({ limit }: { limit: number }) => {
         try {
           const rows = await db.select().from(payrollRuns)
@@ -187,7 +187,7 @@ function createInventoryTools(tenant: MaestroTenant) {
   return {
     getInventoryRisks: makeTool({
       description: 'Get real low-stock, missing-cost, expired certification and controlled-goods risks.',
-      parameters: z.object({ limit: z.number().int().min(1).max(50).default(20) }),
+      inputSchema: z.object({ limit: z.number().int().min(1).max(50).default(20) }),
       execute: async ({ limit }: { limit: number }) => {
         try {
           const [productRows, levelRows] = await Promise.all([
@@ -224,7 +224,7 @@ function createInboxTools(tenant: MaestroTenant) {
   return {
     getAssistantInbox: makeTool({
       description: 'Get current open AI alerts, anomalies and warnings ordered by priority and date.',
-      parameters: z.object({ limit: z.number().int().min(1).max(50).default(10) }),
+      inputSchema: z.object({ limit: z.number().int().min(1).max(50).default(10) }),
       execute: async ({ limit }: { limit: number }) => {
         try {
           const items = await db.select().from(aiInboxItems)
@@ -249,7 +249,7 @@ function createDocumentTools(tenant: MaestroTenant, user: { id: string; role: st
   return {
     searchDocuments: makeTool({
       description: 'Search only the current company’s uploaded documents and return excerpts with file citations.',
-      parameters: z.object({ query: z.string().trim().min(2).max(500) }),
+      inputSchema: z.object({ query: z.string().trim().min(2).max(500) }),
       execute: async ({ query }: { query: string }) => {
         try {
           const retrieval = await retrieveKnowledge({ tenantId: tenant.id, userId: user.id, role: user.role, query, scope: 'user_document' });
@@ -278,7 +278,7 @@ function createDocumentTools(tenant: MaestroTenant, user: { id: string; role: st
     }),
     searchZatcaRegulations: makeTool({
       description: 'Search the curated ZATCA regulations knowledge base and return cited passages. Do not claim legal certainty beyond these sources.',
-      parameters: z.object({ query: z.string().trim().min(2).max(500) }),
+      inputSchema: z.object({ query: z.string().trim().min(2).max(500) }),
       execute: async ({ query }: { query: string }) => {
         try {
           const retrieval = await retrieveKnowledge({ tenantId: tenant.id, userId: user.id, role: user.role, query, scope: 'zatca_regulation', limit: 6 });
@@ -312,7 +312,7 @@ function createProposalTools(tenant: MaestroTenant, requestedByUserId: string) {
   return {
     proposeDraftInvoice: makeTool({
       description: 'Create a human-review proposal for a DRAFT invoice. This does not create or issue an invoice. Always summarize the exact amounts before calling.',
-      parameters: z.object({
+      inputSchema: z.object({
         clientName: z.string().trim().min(1).max(255), clientTrn: z.string().trim().max(50).optional(),
         subtotal: z.number().positive(), vatRate: z.number().min(0).max(100).default(15), notes: z.string().max(5000).optional(),
         reasoning, confidenceScore,
@@ -326,7 +326,7 @@ function createProposalTools(tenant: MaestroTenant, requestedByUserId: string) {
     }),
     proposeDraftExpense: makeTool({
       description: 'Create a human-review proposal for a pending expense record. This does not write the expense until an authorized reviewer approves it.',
-      parameters: z.object({
+      inputSchema: z.object({
         description: z.string().trim().min(1).max(1000), amount: z.number().positive(), category: z.string().trim().min(1).max(50),
         expenseDate: z.string().date(), reasoning, confidenceScore,
       }),
@@ -339,7 +339,7 @@ function createProposalTools(tenant: MaestroTenant, requestedByUserId: string) {
     }),
     proposeDraftPurchaseOrder: makeTool({
       description: 'Create a human-review proposal for a DRAFT purchase order. No order is sent and inventory is not changed.',
-      parameters: z.object({
+      inputSchema: z.object({
         supplierName: z.string().trim().min(1).max(255), subtotal: z.number().positive(), vatRate: z.number().min(0).max(100).default(15),
         notes: z.string().max(5000).optional(), reasoning, confidenceScore,
       }),
@@ -352,7 +352,7 @@ function createProposalTools(tenant: MaestroTenant, requestedByUserId: string) {
     }),
     proposeEmailSend: makeTool({
       description: 'Create a human-review proposal to send an external email. Never call unless the user explicitly asks to send and has confirmed recipient, subject and exact body.',
-      parameters: z.object({ to: z.string().email(), subject: z.string().trim().min(1).max(200), text: z.string().trim().min(1).max(20_000), reasoning, confidenceScore }),
+      inputSchema: z.object({ to: z.string().email(), subject: z.string().trim().min(1).max(200), text: z.string().trim().min(1).max(20_000), reasoning, confidenceScore }),
       execute: async ({ reasoning: why, confidenceScore: confidence, ...payload }) => {
         try { const proposal = await createMaestroProposal({ tenantId: tenant.id, actionType: 'send_email', payload, reasoning: why, confidenceScore: confidence, requestedByUserId });
           return { ok: true, requiresHumanApproval: true, proposalId: proposal.id, status: proposal.status, reviewUrl: '/dashboard/ai-maestro/approvals', generatedAt: generatedAt() };
@@ -361,7 +361,7 @@ function createProposalTools(tenant: MaestroTenant, requestedByUserId: string) {
     }),
     proposeZatcaSubmission: makeTool({
       description: 'Create a human-review proposal to submit an already issued and signed invoice to ZATCA clearance or reporting. Never submit directly.',
-      parameters: z.object({ invoiceId: z.string().uuid(), mode: z.enum(['clearance', 'reporting']), reasoning, confidenceScore }),
+      inputSchema: z.object({ invoiceId: z.string().uuid(), mode: z.enum(['clearance', 'reporting']), reasoning, confidenceScore }),
       execute: async ({ reasoning: why, confidenceScore: confidence, ...payload }) => {
         try { const proposal = await createMaestroProposal({ tenantId: tenant.id, actionType: 'submit_zatca', payload, reasoning: why, confidenceScore: confidence, requestedByUserId });
           return { ok: true, requiresHumanApproval: true, proposalId: proposal.id, status: proposal.status, reviewUrl: '/dashboard/ai-maestro/approvals', generatedAt: generatedAt() };
@@ -375,7 +375,7 @@ function createMemoryTools(tenant: MaestroTenant, user: { id: string; role: stri
   return {
     rememberExplicitPreference: makeTool({
       description: 'Store a memory ONLY when the user explicitly asks Maestro to remember it. Never infer or silently store personal, financial, health, credential or secret data.',
-      parameters: z.object({
+      inputSchema: z.object({
         scope: z.enum(['user', 'company']).default('user'), category: z.enum(['preference', 'policy', 'workflow']).default('preference'),
         key: z.string().trim().min(2).max(120), value: z.string().trim().min(1).max(2000),
       }),
@@ -389,7 +389,7 @@ function createMemoryTools(tenant: MaestroTenant, user: { id: string; role: stri
     }),
     forgetExplicitMemory: makeTool({
       description: 'Delete a stored memory only when the user explicitly asks Maestro to forget it and provides its memory ID.',
-      parameters: z.object({ memoryId: z.string().uuid() }),
+      inputSchema: z.object({ memoryId: z.string().uuid() }),
       execute: async ({ memoryId }) => {
         try {
           await deleteMaestroMemory({ tenantId: tenant.id, userId: user.id, memoryId, canManageCompany: ['admin', 'manager'].includes(user.role) });
@@ -400,12 +400,19 @@ function createMemoryTools(tenant: MaestroTenant, user: { id: string; role: stri
   };
 }
 
-export const createMaestroTools = (tenant: MaestroTenant, user: { id: string; role: string }) => ({
-  ...createFinancialTools(tenant),
-  ...createHrTools(tenant),
-  ...createInventoryTools(tenant),
-  ...createInboxTools(tenant),
-  ...createDocumentTools(tenant, user),
-  ...createProposalTools(tenant, user.id),
-  ...createMemoryTools(tenant, user),
-});
+export const createMaestroTools = (tenant: MaestroTenant, user: { id: string; role: string }) => {
+  const tools = {
+    ...createFinancialTools(tenant),
+    ...createHrTools(tenant),
+    ...createInventoryTools(tenant),
+    ...createInboxTools(tenant),
+    ...createDocumentTools(tenant, user),
+    ...createProposalTools(tenant, user.id),
+    ...createMemoryTools(tenant, user),
+  } as unknown as Record<string, { execute?: (args: unknown, options: unknown) => Promise<unknown> }>;
+  return Object.fromEntries(Object.entries(tools).map(([name, tool]) => {
+    const execute = tool.execute;
+    if (typeof execute !== 'function') return [name, tool];
+    return [name, { ...tool, execute: (args: unknown, options: unknown) => withTenantDb(tenant.id, () => execute(args, options)) }];
+  })) as unknown as Record<string, ToolSet[string]>;
+};

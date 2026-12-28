@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { stepCountIs, streamText } from 'ai';
+import { stepCountIs, streamText, type ToolSet } from 'ai';
 import { z } from 'zod';
 import { createMaestroTools } from '@/lib/ai/tools';
 import { requireTenant } from '@/lib/auth/get-tenant';
@@ -82,7 +82,7 @@ Respond in the language used by the user. Be concise, concrete and professionall
     abortSignal: AbortSignal.any([req.signal, AbortSignal.timeout(modelRoute.timeoutMs)]),
     system: systemPrompt,
     messages: parsed.data.messages,
-    tools: filterTools(createMaestroTools(tenant, { id: user.id, role: user.role }), route.toolNames),
+    tools: filterTools(createMaestroTools(tenant, { id: user.id, role: user.role }), route.toolNames) as ToolSet,
     stopWhen: stepCountIs(6),
     onFinish: async (event) => {
       const finished = event as unknown as {
@@ -101,13 +101,13 @@ Respond in the language used by the user. Be concise, concrete and professionall
         .catch((error) => console.error('Maestro telemetry completion failed:', error));
     },
     onError: async (event) => {
+      console.error('Maestro stream error:', event.error);
       await withTenantDb(tenant.id, () => db.update(maestroAiRuns).set({ status: 'failed', latencyMs: Date.now() - startedAt,
         errorCode: classifyAiError(event.error), completedAt: new Date() }).where(eq(maestroAiRuns.id, run.id)))
         .catch((error) => console.error('Maestro telemetry failure update failed:', error));
     },
   });
 
-  // The deployed AI SDK exposes one of these response adapters depending on its minor version.
-  // @ts-expect-error Runtime compatibility with the installed AI SDK.
-  return result.toDataStreamResponse ? result.toDataStreamResponse() : result.toTextStreamResponse();
+  // AI SDK v7 removed toDataStreamResponse; the client consumes this plain text stream directly.
+  return result.toTextStreamResponse();
 }

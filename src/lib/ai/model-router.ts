@@ -25,7 +25,7 @@ export function resolveMaestroModel(options: { preferFallback?: boolean } = {}):
       timeoutMs, maxRetries, circuitOpen: Boolean(options.preferFallback) };
   }
   if (process.env.ANTHROPIC_API_KEY?.startsWith('sk-ant')) {
-    const name = process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest';
+    const name = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6';
     return { model: createAnthropic({ apiKey: process.env.ANTHROPIC_API_KEY })(name), modelName: name,
       fallbackConfigured: false, timeoutMs, maxRetries, circuitOpen: false };
   }

@@ -89,7 +89,6 @@ export default function AiMaestroPage() {
       setMessages((current) => [...current, { id: assistantId, role: 'assistant', content: '' }]);
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
-      let buffered = '';
       let answer = '';
 
       while (true) {
@@ -99,15 +98,13 @@ export default function AiMaestroPage() {
           await reader.cancel();
           break;
         }
-        buffered += decoder.decode(value, { stream: true });
-        const lines = buffered.split('\n');
-        buffered = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.startsWith('0:')) continue;
-          try { answer += JSON.parse(line.slice(2)); } catch { /* wait for the next complete frame */ }
-        }
+        // /api/chat streams plain text (AI SDK toTextStreamResponse), not data-stream frames.
+        answer += decoder.decode(value, { stream: true });
         if (mountedRef.current) setMessages((current) => current.map((message) => message.id === assistantId ? { ...message, content: answer } : message));
       }
+      answer += decoder.decode();
+      const finalAnswer = answer.trim() ? answer : 'لم يتمكن Maestro من إرجاع إجابة قابلة للتحقق. حاول مرة أخرى.';
+      if (mountedRef.current) setMessages((current) => current.map((message) => message.id === assistantId ? { ...message, content: finalAnswer } : message));
     } catch (caught) {
       const aborted = caught instanceof DOMException && caught.name === 'AbortError';
       if (mountedRef.current && !aborted) setError(caught instanceof Error ? caught.message : 'حدث خطأ غير متوقع في Maestro');
