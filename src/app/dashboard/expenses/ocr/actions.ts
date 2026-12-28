@@ -53,6 +53,10 @@ export async function processReceiptImage(base64Image: string) {
       tenantId: tenant.id,
       description: `OCR: ${object.merchantName}`,
       amount: object.totalAmount.toFixed(2),
+      currency: tenant.baseCurrency || 'SAR',
+      vatRate: object.totalAmount > object.vatAmount && object.vatAmount > 0
+        ? (object.vatAmount / (object.totalAmount - object.vatAmount) * 100).toFixed(2) : '0.00',
+      vatCategory: object.vatAmount > 0 ? 'standard' : 'unclassified',
       category: object.category,
       expenseDate: new Date(object.date),
       status: 'pending'

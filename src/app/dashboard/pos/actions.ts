@@ -63,6 +63,8 @@ export async function checkoutPos(data: {
     await requireRole('admin', 'finance', 'manager', 'member');
     const tenant = await requireTenant();
     data = checkoutSchema.parse(data);
+    const vatRate = Number(tenant.defaultVatRate);
+    if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) throw new Error('Configure the company VAT rate in Tax settings before POS checkout.');
     
     const productIdsForPricing = data.items.map((item) => item.id);
     const pricedProducts = await db.select({ id: products.id, unitPrice: products.unitPrice })
@@ -73,7 +75,7 @@ export async function checkoutPos(data: {
       throw new Error('One or more products are invalid for this tenant.');
     }
     const subtotal = data.items.reduce((sum, item) => sum + (priceByProductId.get(item.id) || 0) * item.qty, 0);
-    const vatAmount = subtotal * (data.vatRate / 100);
+    const vatAmount = subtotal * (vatRate / 100);
     const totalAmount = subtotal + vatAmount;
     
     // 1. Generate ZATCA QR (Since POS is immediate issuance)
@@ -96,7 +98,9 @@ export async function checkoutPos(data: {
       clientName: 'Cash Customer (B2C)',
       clientTrn: null,
       subtotal: subtotal.toFixed(2),
-      vatRate: data.vatRate.toFixed(2),
+      vatRate: vatRate.toFixed(2),
+      vatCategory: 'standard', supplyType: 'domestic',
+      currency: tenant.baseCurrency || 'SAR',
       vatAmount: vatAmount.toFixed(2),
       totalAmount: totalAmount.toFixed(2),
       issueDate: new Date(),

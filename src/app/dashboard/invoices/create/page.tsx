@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createInvoice } from '../invoice-actions';
 import { extractInvoiceData } from '../autofill-actions';
+import { getVatProfile } from '../../taxes/profile-actions';
 
 interface LineItem {
   id: string;
@@ -28,7 +29,23 @@ export default function CreateInvoicePage() {
   const [clientName, setClientName] = useState('');
   const [clientTrn, setClientTrn] = useState('');
   const [items, setItems] = useState<LineItem[]>([]);
-  const [vatRate, setVatRate] = useState('15');
+  const [vatRate, setVatRate] = useState('');
+  const [vatCategory, setVatCategory] = useState('standard');
+  const [supplyType, setSupplyType] = useState('domestic');
+  const [documentLanguage, setDocumentLanguage] = useState<'ar' | 'en'>('ar');
+  const [vatRates, setVatRates] = useState<Array<{ code: string; supplyType: string; labelAr: string; labelEn: string; rate: number }>>([]);
+  const [baseCurrency, setBaseCurrency] = useState('SAR');
+  const [vatProfileReady, setVatProfileReady] = useState(false);
+
+  useEffect(() => {
+    setDocumentLanguage(document.cookie.split('; ').some((item) => item === 'officia_locale=en') ? 'en' : 'ar');
+    void getVatProfile().then((result) => {
+      if (result.success && result.data?.defaultVatRate !== null && result.data?.defaultVatRate !== undefined) setVatRate(String(result.data.defaultVatRate));
+      if (result.success && result.data?.vatRates) setVatRates(result.data.vatRates);
+      if (result.success && result.data?.baseCurrency) setBaseCurrency(result.data.baseCurrency);
+      setVatProfileReady(true);
+    });
+  }, []);
 
   // Calculated values
   const subtotal = items.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
@@ -63,8 +80,8 @@ export default function CreateInvoicePage() {
   };
 
   const handleSave = async (isDraft: boolean) => {
-    if (!clientName || items.length === 0) {
-      alert('يرجى إدخال اسم العميل وإضافة منتج واحد على الأقل');
+    if (!clientName || items.length === 0 || !vatProfileReady || vatRate === '') {
+      alert(!vatProfileReady || vatRate === '' ? 'يرجى ضبط نسبة ضريبة القيمة المضافة في إعدادات الضرائب أولاً.' : 'يرجى إدخال اسم العميل وإضافة منتج واحد على الأقل');
       return;
     }
     
@@ -78,6 +95,9 @@ export default function CreateInvoicePage() {
       clientTrn,
       subtotal: subtotal,
       vatRate: parseFloat(vatRate),
+      vatCategory: vatCategory as 'standard' | 'reduced' | 'zero_rated' | 'exempt' | 'out_of_scope',
+      supplyType: supplyType as 'domestic' | 'export' | 'reverse_charge' | 'intra_gcc',
+      documentLanguage,
       isDraft,
       notes: formattedNotes
     });
@@ -103,7 +123,7 @@ export default function CreateInvoicePage() {
   };
 
   const formatMoney = (val: number) => {
-    return new Intl.NumberFormat('ar-SA', { style: 'currency', currency: 'SAR' }).format(val);
+    return new Intl.NumberFormat(documentLanguage === 'en' ? 'en-US' : 'ar-SA', { style: 'currency', currency: baseCurrency }).format(val);
   };
 
   return (
@@ -242,16 +262,19 @@ export default function CreateInvoicePage() {
 
             <div className="flex justify-end">
               <div className="w-64">
-                <label className="block text-sm font-bold text-muted-foreground mb-2">نسبة ضريبة القيمة المضافة (VAT)</label>
-                <select 
-                  value={vatRate}
-                  onChange={(e) => setVatRate(e.target.value)}
-                  className="w-full bg-black/20 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-primary/50"
-                >
-                  <option value="15">15% (السعودية)</option>
-                  <option value="5">5% (الإمارات)</option>
-                  <option value="0">0% (معفاة)</option>
+                <label className="block text-sm font-bold text-muted-foreground mb-2">فئة ضريبة القيمة المضافة (VAT)</label>
+                <select value={vatCategory} onChange={(event) => { setVatCategory(event.target.value); const selected = vatRates.find((item) => item.code === event.target.value && (item as { supplyType?: string }).supplyType === supplyType); if (selected) setVatRate(String(selected.rate)); }} className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white">
+                  {vatRates.filter((item) => item.supplyType === supplyType).map((item) => <option key={item.code} value={item.code} className="bg-zinc-900">{item.labelAr} · {item.rate}%</option>)}
                 </select>
+                <label className="mt-3 block text-sm font-bold text-muted-foreground mb-2">نوع التوريد</label>
+                <select value={supplyType} onChange={(event) => { const nextSupply = event.target.value; setSupplyType(nextSupply); const selected = vatRates.find((item) => item.code === vatCategory && (item as { supplyType?: string }).supplyType === nextSupply); if (selected) setVatRate(String(selected.rate)); }} className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white">
+                  <option value="domestic" className="bg-zinc-900">محلي</option><option value="export" className="bg-zinc-900">تصدير</option><option value="reverse_charge" className="bg-zinc-900">احتساب عكسي</option><option value="intra_gcc" className="bg-zinc-900">توريد داخل دول الخليج</option>
+                </select>
+                <label className="mt-3 block text-sm font-bold text-muted-foreground mb-2">لغة الفاتورة</label>
+                <select value={documentLanguage} onChange={(event) => setDocumentLanguage(event.target.value as 'ar' | 'en')} className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-white">
+                  <option value="ar" className="bg-zinc-900">العربية</option><option value="en" className="bg-zinc-900">English</option>
+                </select>
+                <Link href="/dashboard/taxes" className="mt-2 inline-block text-xs font-bold text-primary hover:underline">إدارة إعدادات الضريبة</Link>
               </div>
             </div>
           </div>

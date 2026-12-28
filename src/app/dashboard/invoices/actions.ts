@@ -28,7 +28,8 @@ export async function createInvoice(formData: FormData) {
     subtotal += (Number(item.price) * Number(item.quantity));
   }
   
-  const vatRate = 0.15; // 15% VAT for Saudi Arabia
+  const vatRate = Number(tenant.defaultVatRate) / 100;
+  if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 1) throw new Error('Configure the company VAT rate in Tax settings before issuing invoices.');
   const vatAmount = subtotal * vatRate;
   const totalAmount = subtotal + vatAmount;
   
@@ -53,7 +54,8 @@ export async function createInvoice(formData: FormData) {
     clientCrn,
     clientAddress,
     subtotal: subtotal.toFixed(2),
-    vatRate: '15.00',
+    vatRate: (vatRate * 100).toFixed(2),
+    vatCategory: 'standard', supplyType: 'domestic', currency: tenant.baseCurrency || 'SAR',
     vatAmount: vatAmount.toFixed(2),
     totalAmount: totalAmount.toFixed(2),
     items: JSON.stringify(items),

@@ -13,6 +13,8 @@ const expenseSchema = z.object({
   description: z.string().trim().min(1).max(1000),
   amount: z.number().finite().positive().max(999_999_999.99),
   category: z.string().trim().min(1).max(50),
+  vatCategory: z.enum(['standard', 'reduced', 'zero_rated', 'exempt', 'out_of_scope']),
+  supplyType: z.enum(['domestic', 'export', 'reverse_charge', 'intra_gcc']),
   expenseDate: z.string().datetime(),
 });
 
@@ -44,16 +46,23 @@ export async function createExpense(data: {
   description: string;
   amount: number;
   category: string;
+  vatCategory: 'standard' | 'reduced' | 'zero_rated' | 'exempt' | 'out_of_scope';
+  supplyType: 'domestic' | 'export' | 'reverse_charge' | 'intra_gcc';
   expenseDate: string; // ISO string
 }) {
   try {
     const tenant = await requireTenant();
     data = expenseSchema.parse(data);
+    const taxRate = tenant.vatRates?.find((item) => item.code === data.vatCategory && item.supplyType === data.supplyType)?.rate
+      ?? (data.vatCategory === 'standard' && data.supplyType === 'domestic' ? Number(tenant.defaultVatRate) : undefined);
+    if (taxRate === undefined) throw new Error('Configure this purchase tax category and supply type in Tax settings.');
     
     await db.insert(expenses).values({
       tenantId: tenant.id,
       description: data.description,
       amount: data.amount.toString(),
+      currency: tenant.baseCurrency || 'SAR',
+      vatRate: Number(taxRate).toFixed(2), vatCategory: data.vatCategory, supplyType: data.supplyType,
       category: data.category,
       expenseDate: new Date(data.expenseDate),
       status: 'pending',
@@ -91,6 +100,7 @@ export async function approveExpense(id: string) {
       expenseId: expense.id,
       description: expense.description,
       amount: expense.amount,
+      vatRate: expense.vatRate,
       category: expense.category,
       currency: expense.currency,
       entryDate: expense.expenseDate,

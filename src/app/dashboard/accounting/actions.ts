@@ -213,6 +213,7 @@ export async function repairMissingAccountingPostings(): Promise<{
         expenseId: expense.id,
         description: expense.description,
         amount: expense.amount,
+        vatRate: expense.vatRate,
         category: expense.category,
         currency: expense.currency,
         entryDate: expense.expenseDate,

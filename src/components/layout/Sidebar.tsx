@@ -2,12 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { 
-  LayoutDashboard, 
-  FileText, 
-  CreditCard, 
-  Landmark, 
-  BrainCircuit, 
+import {
+  LayoutDashboard,
+  FileText,
+  CreditCard,
+  Landmark,
+  BrainCircuit,
   Settings,
   Scale,
   Package,

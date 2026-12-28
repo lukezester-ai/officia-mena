@@ -10,6 +10,7 @@ describe('Maestro specialist orchestration', () => {
     ['What does ZATCA require?', 'tax'],
     ['Дай финансов отчет', 'finance'],
   ])('routes %s to %s', (question, specialist) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(routeMaestroRequest(question).specialist).toBe(specialist);
   });
 

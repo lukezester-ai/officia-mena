@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { 
@@ -14,13 +14,14 @@ import {
   UserCircle, 
   Building2,
   Search,
-  Bell,
   User,
   ShoppingCart,
   ShieldCheck,
   BrainCircuit,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import NotificationBell from '@/components/layout/NotificationBell';
+import LocaleToggle from '@/components/layout/LocaleToggle';
 
 const NAV_ITEMS = [
   { path: '/dashboard', label: 'لوحة القيادة', icon: LayoutDashboard },
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
   { path: '/dashboard/bank', label: 'البنوك', icon: Building2 },
   { path: '/dashboard/taxes', label: 'الزكاة والضرائب', icon: FileText },
   { path: '/dashboard/reports/forecast', label: 'AI توقعات النقد', icon: BarChart3 },
+  { path: '/dashboard/reports/receivables', label: 'أعمار الذمم المدينة', icon: FileText },
   { path: '/dashboard/hr', label: 'الموارد البشرية', icon: UserCircle },
   { path: '/dashboard/ai-maestro', label: 'الذكاء الاصطناعي', icon: BrainCircuit },
 ];
@@ -49,9 +51,21 @@ export default function DashboardLayout({
   // `usePathname` can briefly be null while the router hydrates after an OAuth
   // redirect. Keep navigation rendering deterministic during that transition.
   const pathname = usePathname() ?? '/dashboard';
+  const [locale, setLocale] = useState<'ar' | 'en'>('ar');
+  useEffect(() => {
+    setLocale(document.cookie.split('; ').some((item) => item === 'officia_locale=en') ? 'en' : 'ar');
+  }, []);
+  const enLabels: Record<string, string> = {
+    '/dashboard': 'Dashboard', '/dashboard/accounting': 'Accounting', '/dashboard/approvals': 'Approvals',
+    '/dashboard/inventory': 'Inventory', '/dashboard/inventory/purchase-orders': 'Purchase orders',
+    '/dashboard/inventory/warehouses': 'Warehouses', '/dashboard/inventory/anomalies': 'Inventory checks',
+    '/dashboard/pos': 'Point of sale', '/dashboard/invoices': 'Invoices', '/dashboard/quotations': 'Quotations',
+    '/dashboard/expenses': 'Expenses', '/dashboard/bank': 'Banking', '/dashboard/taxes': 'Tax & Zakat',
+    '/dashboard/reports/forecast': 'Cash forecast', '/dashboard/reports/receivables': 'Receivables aging', '/dashboard/hr': 'Human resources', '/dashboard/ai-maestro': 'Maestro AI',
+  };
 
   return (
-    <div className="executive-shell flex h-screen w-full overflow-hidden text-foreground dark" dir="rtl">
+    <div className="executive-shell flex h-screen w-full overflow-hidden text-foreground dark" dir={locale === 'ar' ? 'rtl' : 'ltr'}>
       {/* Sidebar (Fixed Right) */}
       <aside className="executive-sidebar w-[248px] h-full flex-shrink-0 border-l border-white/5 flex flex-col z-20">
         <div className="h-20 flex items-center px-5 border-b border-white/5">
@@ -64,7 +78,7 @@ export default function DashboardLayout({
                 Officia <span className="text-primary">MENA</span>
               </div>
               <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.24em] text-muted-foreground">
-                برنامج المحاسبة ERP
+                {locale === 'en' ? 'ERP Business Suite' : 'برنامج المحاسبة ERP'}
               </div>
             </div>
           </Link>
@@ -91,7 +105,7 @@ export default function DashboardLayout({
                   "w-5 h-5 transition-colors", 
                   isActive ? "text-primary" : "text-muted-foreground group-hover:text-white"
                 )} />
-                <span>{item.label}</span>
+                <span>{locale === 'en' ? enLabels[item.path] || item.label : item.label}</span>
               </Link>
             );
           })}
@@ -117,25 +131,23 @@ export default function DashboardLayout({
           
           {/* Search entry point; results are served by the authenticated search API. */}
           <div className="relative flex items-center w-full max-w-xl">
-            <Search className="w-4 h-4 absolute right-3 text-muted-foreground pointer-events-none z-10" />
+            <Search className={`w-4 h-4 absolute ${locale === 'ar' ? 'right-3' : 'left-3'} text-muted-foreground pointer-events-none z-10`} />
             <input
               type="text"
-              placeholder="بحث ذكي… فواتير، عروض، أوامر شراء"
-              className="top-command h-11 w-full rounded-lg pr-10 pl-8 text-sm text-white placeholder:text-muted-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50"
-              dir="rtl"
+              placeholder={locale === 'en' ? 'Search invoices, quotations, purchase orders…' : 'بحث ذكي… فواتير، عروض، أوامر شراء'}
+              className={`top-command h-11 w-full rounded-lg ${locale === 'ar' ? 'pr-10 pl-8' : 'pl-10 pr-8'} text-sm text-white placeholder:text-muted-foreground focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/50`}
+              dir={locale === 'ar' ? 'rtl' : 'ltr'}
             />
           </div>
 
           <div className="flex items-center gap-4">
-            <button className="top-command relative flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:text-white">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-2 right-2 w-2 h-2 bg-destructive rounded-full border-2 border-background"></span>
-            </button>
+            <LocaleToggle />
+            <NotificationBell />
             <div className="h-5 w-px bg-white/10"></div>
             <button className="top-command flex items-center gap-3 rounded-lg p-1 pr-3 transition-colors hover:bg-white/10">
               <div className="flex flex-col items-end">
-                <span className="text-xs font-medium leading-tight text-white">أحمد عبدالله</span>
-                <span className="text-[10px] text-muted-foreground leading-tight">المدير المالي</span>
+                <span className="text-xs font-medium leading-tight text-white">{locale === 'en' ? 'Account user' : 'حساب الشركة'}</span>
+                <span className="text-[10px] text-muted-foreground leading-tight">{locale === 'en' ? 'Workspace' : 'مساحة العمل'}</span>
               </div>
               <div className="brand-mark w-9 h-9 rounded-lg text-background flex items-center justify-center">
                 <User className="w-4 h-4" />
